@@ -1,0 +1,116 @@
+/* Identidade visual do deck: magenta FIAP, grafite e ciano POS TECH. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --fiap:#ED145B; --cy:#00D9D1;
+  --ink:#0A0A0F; --ink2:#14151C; --ink3:#1E202A; --line:#262935;
+  --txt:#EDEFF5; --muted:#8E97AD;
+  --direto:#3F83F8; --buraco:#E3A008; --cauda:#E02424; --bom:#8BE4A8;
+  --ff:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --fm:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+}
+body{background:var(--ink);color:var(--txt);min-height:100vh;font-family:var(--ff);
+  padding:34px 28px 60px;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto}
+
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;
+  border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:18px;flex-wrap:wrap}
+h1{font-size:29px;letter-spacing:-.02em}
+h1 b{color:var(--fiap)}
+.sub{color:var(--muted);font-size:14.5px;margin-top:6px;line-height:1.55;max-width:620px}
+.sub b{color:var(--txt);font-weight:600}
+.pos{font-size:14px;letter-spacing:.4em;font-weight:300;opacity:.9;white-space:nowrap}
+.pos b{font-weight:800;letter-spacing:.26em}
+.pos .v{font-family:var(--fm);font-size:11px;letter-spacing:0;color:var(--muted);margin-left:8px}
+
+/* ---------- trilha de passos ---------- */
+.trilha{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.passo{background:var(--ink2);border:1px solid var(--line);border-radius:20px;
+  padding:7px 14px;font-size:12.5px;color:var(--muted);cursor:pointer;
+  transition:all .2s}
+.passo:hover{border-color:var(--fiap);color:var(--txt)}
+
+/* ---------- cartão de cenário ---------- */
+.card{background:var(--ink2);border:1px solid var(--line);border-left:4px solid var(--fiap);
+  border-radius:6px;padding:20px 22px;margin-bottom:16px;scroll-margin-top:16px}
+.card.mapa{border-left-color:var(--cy)}
+.cab{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+  flex-wrap:wrap;margin-bottom:9px}
+.cab h2{font-size:19px;letter-spacing:-.01em}
+.slide{font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--cy);font-weight:700;margin-bottom:5px}
+.rota{font-family:var(--fm);font-size:12.5px;color:var(--muted);background:#07070C;
+  border:1px solid var(--line);border-radius:4px;padding:5px 10px;white-space:nowrap}
+.card p{font-size:14.5px;color:#A8B0C4;line-height:1.55;margin-bottom:15px}
+.card p code,.nr-l code,.nota code{font-family:var(--fm);font-size:12.5px;color:var(--cy);
+  background:#07070C;border:1px solid var(--line);border-radius:3px;padding:1px 5px}
+
+.row{display:flex;gap:9px;flex-wrap:wrap}
+button{background:var(--fiap);color:#fff;border:0;border-radius:4px;padding:9px 15px;
+  font-size:13.5px;font-weight:700;cursor:pointer;font-family:inherit}
+button.alt{background:#2A2D3A}
+button.ok{background:#0E9F6E}
+button:hover{filter:brightness(1.14)}
+button:disabled{opacity:.45;cursor:wait}
+
+/* ---------- resultado em formato de tráfego ---------- */
+.resultado{display:none}
+.resultado.tem{display:block;margin-top:15px;background:#07070C;border:1px solid var(--line);
+  border-radius:5px;padding:14px}
+.trafego{display:flex;align-items:flex-end;gap:3px;height:76px;
+  border-bottom:1px solid var(--line);padding-bottom:1px}
+.trafego i{flex:1 1 auto;min-width:4px;max-width:22px;display:block;border-radius:2px 2px 0 0;
+  background:var(--direto);transition:height .25s ease}
+.trafego i.buraco{background:var(--buraco)}
+.trafego i.cauda{background:var(--cauda)}
+.trafego i.erro{background:#FF7CA8}
+.numeros{display:flex;gap:16px;flex-wrap:wrap;margin-top:11px;font-size:13px;color:var(--muted)}
+.numeros b{color:var(--txt);font-family:var(--fm)}
+.numeros .bom{color:var(--bom)}
+.numeros .ruim{color:#FF7CA8}
+.numeros .rodando{color:var(--buraco)}
+.legenda{display:flex;gap:14px;flex-wrap:wrap;margin-top:9px;font-size:12px;align-items:center}
+.lg{color:var(--muted);display:flex;align-items:center;gap:5px}
+.lg b{color:var(--txt);font-family:var(--fm)}
+.lg::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--direto)}
+.lg.buraco::before{background:var(--buraco)}
+.lg.cauda::before{background:var(--cauda)}
+.lg.erro::before{background:#FF7CA8}
+.dica{margin-left:auto;color:var(--cy);font-style:italic}
+.corpo{margin-top:10px;font-family:var(--fm);font-size:11.5px;color:#6E7384;
+  word-break:break-all;line-height:1.5}
+/* ---------- formulario do cenario 5 ---------- */
+.campos{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:15px}
+.campos label{display:block;font-size:11.5px;letter-spacing:.04em;color:var(--muted);
+  line-height:1.4}
+.campos input{display:block;margin-top:6px;width:132px;background:#07070C;
+  border:1px solid var(--line);color:var(--txt);border-radius:4px;padding:8px 10px;
+  font-family:var(--fm);font-size:13.5px}
+.campos input:focus{outline:0;border-color:var(--fiap)}
+
+.estado{font-size:13.5px;color:var(--muted);line-height:1.7}
+.estado b{color:var(--txt);font-family:var(--fm)}
+.estado.ligado{color:var(--buraco)}
+.estado.ligado b{color:var(--buraco)}
+
+/* ---------- o que olhar no New Relic ---------- */
+.nr{margin-top:16px;border-top:1px dashed var(--line);padding-top:14px}
+.nr-t{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--fiap);
+  font-weight:800;margin-bottom:10px}
+.nr-l{list-style:none;counter-reset:n;display:grid;gap:11px}
+.nr-l li{counter-increment:n;position:relative;padding-left:28px;font-size:13.5px;
+  line-height:1.6;color:#A8B0C4}
+.nr-l li::before{content:counter(n);position:absolute;left:0;top:1px;width:19px;height:19px;
+  border-radius:3px;background:var(--ink3);color:var(--cy);font-size:11.5px;font-weight:800;
+  display:grid;place-items:center;font-family:var(--fm)}
+.nr-l b{color:var(--txt)}
+.nrql{margin-top:13px;font-family:var(--fm);font-size:11.5px;line-height:1.6;
+  color:var(--bom);background:#07070C;border:1px solid var(--line);border-left:3px solid var(--cy);
+  border-radius:4px;padding:10px 12px;white-space:pre-wrap;cursor:pointer;position:relative}
+.nrql:hover{border-left-color:var(--fiap)}
+.nrql::after{content:"clique para copiar";position:absolute;right:10px;top:8px;font-size:10px;
+  letter-spacing:.1em;text-transform:uppercase;color:#4A5064;font-family:var(--ff)}
+.nrql.copiado::after{content:"copiado";color:var(--bom)}
+
+footer{margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
+.nota{color:#6E7384;font-size:12.5px;line-height:1.7;margin-bottom:6px}
+.nota b{color:var(--muted)}

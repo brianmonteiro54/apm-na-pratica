@@ -1,0 +1,79 @@
+# =============================================================================
+# Catálogo · o serviço do outro lado da chamada
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalogo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalogo
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: catalogo
+          image: CATALOGO_IMAGEM
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          # So a credencial e o endereco de ingestao vem de fora da imagem.
+          # optional: true de proposito: sem a chave a aplicacao sobe igual,
+          # e so a telemetria nao sai.
+          envFrom:
+            - secretRef:
+                name: telemetria
+                optional: true
+          # OTEL_SERVICE_NAME, protocolo e exportadores estao no
+          # Dockerfile. Aqui fica so o que depende do cluster.
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.version=1.0.0,deployment.environment=lab,k8s.pod.name=$(POD_NAME)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 160Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          # readOnlyRootFilesystem exige um /tmp gravável: o gunicorn grava ali
+          # o arquivo de pulso de cada worker. Sem isto o processo morre com
+          # "No usable temporary directory found", e o pod entra em laço.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

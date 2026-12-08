@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loja · laboratório de APM</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>Loja <b>APM</b></h1>
+      <div class="sub">Cinco cenários, na ordem da aula. Cada um gera tráfego de
+        verdade e diz <b>exatamente onde olhar</b> no New Relic.</div>
+    </div>
+    <div class="pos"><b>POS</b>TECH <span class="v">v{{ versao }}</span></div>
+  </header>
+
+  <div class="trilha">
+    <span class="passo" data-ir="c1">1 · a cascata</span>
+    <span class="passo" data-ir="c2">2 · o N mais 1</span>
+    <span class="passo" data-ir="c3">3 · sequência ou paralelo</span>
+    <span class="passo" data-ir="c4">4 · o gargalo na função</span>
+    <span class="passo" data-ir="c5">5 · a falha de fora</span>
+  </div>
+
+  <!-- ============================================================ 1 -->
+  <section class="card" id="c1">
+    <div class="cab">
+      <div>
+        <div class="slide">cenário 1 · slide 08</div>
+        <h2>A cascata, e o buraco sem span</h2>
+      </div>
+      <div class="rota">POST /finalizar</div>
+    </div>
+    <p>Valida, chama o catálogo, chama o pagamento e grava. Em 20% das
+      requisições há meio segundo de trabalho <b>fora de qualquer span</b>.</p>
+    <div class="row">
+      <button data-rota="/finalizar" data-metodo="POST" data-saida="s1">1 requisição</button>
+      <button class="alt" data-rota="/finalizar" data-metodo="POST" data-vezes="25" data-saida="s1">25 requisições</button>
+      <button class="alt" data-rota="/finalizar" data-metodo="POST" data-vezes="60" data-saida="s1">60 requisições</button>
+    </div>
+    <div class="resultado" id="s1"></div>
+    <div class="nr">
+      <div class="nr-t">onde olhar no New Relic</div>
+      <ol class="nr-l">
+        <li><b>APM &amp; Services → loja → Distributed tracing</b><br>
+          ordene por duração e abra um trace de <code>POST /finalizar</code>.
+          Na cascata: o span raiz, <code>validar_pedido</code>,
+          <code>GET</code> para o catálogo, <code>pagamento</code> e
+          <code>INSERT pedido</code>.</li>
+        <li><b>Some os filhos e compare com o pai.</b> A diferença é o buraco.
+          Procure o atributo <code>loja.caminho</code> no span raiz:
+          <code>com-recalculo</code> é quem pegou o buraco,
+          <code>direto</code> é quem escapou.</li>
+        <li><b>Summary → Web transactions time</b> mostra a média, que esconde
+          esse caminho. É a ponte para o cenário dos percentis.</li>
+      </ol>
+      <div class="nrql" data-copiar="SELECT count(*) FROM Span WHERE service.name = 'loja' AND name = 'POST /finalizar' FACET loja.caminho SINCE 30 minutes ago">SELECT count(*) FROM Span WHERE service.name = 'loja'
+AND name = 'POST /finalizar' FACET loja.caminho SINCE 30 minutes ago</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 2 -->
+  <section class="card" id="c2">
+    <div class="cab">
+      <div>
+        <div class="slide">cenário 2 · slide 10</div>
+        <h2>O N mais 1</h2>
+      </div>
+      <div class="rota">GET /carrinho</div>
+    </div>
+    <p>Sem correção, uma consulta por item: 50 spans <code>SELECT item</code>.
+      Com correção, uma consulta só, com JOIN.</p>
+    <div class="row">
+      <button data-rota="/carrinho" data-saida="s2">com N+1</button>
+      <button class="ok" data-rota="/carrinho?corrigido=1" data-saida="s2">corrigido</button>
+      <button class="alt" data-rota="/carrinho" data-vezes="15" data-saida="s2">15 com N+1</button>
+    </div>
+    <div class="resultado" id="s2"></div>
+    <div class="nr">
+      <div class="nr-t">onde olhar no New Relic</div>
+      <ol class="nr-l">
+        <li><b>loja → Databases</b><br>
+          a consulta <code>SELECT * FROM itens WHERE id = %s</code> aparece com
+          <b>contagem altíssima</b> e tempo médio baixo. É assim que o N mais 1
+          se denuncia: ninguém é lento, são muitos.</li>
+        <li><b>loja → Distributed tracing</b><br>
+          abra o trace de <code>GET /carrinho</code>: o pente de 50 barras
+          curtas. Compare com o trace do botão corrigido, que tem duas.</li>
+      </ol>
+      <div class="nrql" data-copiar="SELECT count(*), average(duration.ms) FROM Span WHERE service.name = 'loja' AND name = 'SELECT item' FACET trace.id SINCE 30 minutes ago LIMIT 10">SELECT count(*), average(duration.ms) FROM Span
+WHERE service.name = 'loja' AND name = 'SELECT item'
+FACET trace.id SINCE 30 minutes ago LIMIT 10</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 3 -->
+  <section class="card" id="c3">
+    <div class="cab">
+      <div>
+        <div class="slide">cenário 3 · slide 09</div>
+        <h2>Em sequência, ou ao mesmo tempo</h2>
+      </div>
+      <div class="rota">GET /produtos</div>
+    </div>
+    <p>Três chamadas independentes ao catálogo. Em sequência cada uma espera a
+      anterior; ao mesmo tempo, o total é o da mais lenta.</p>
+    <div class="row">
+      <button data-rota="/produtos" data-saida="s3">em sequência</button>
+      <button class="ok" data-rota="/produtos?paralelo=1" data-saida="s3">ao mesmo tempo</button>
+    </div>
+    <div class="resultado" id="s3"></div>
+    <div class="nr">
+      <div class="nr-t">onde olhar no New Relic</div>
+      <ol class="nr-l">
+        <li><b>loja → Distributed tracing</b><br>
+          abra os dois traces de <code>GET /produtos</code> e compare o desenho:
+          três barras em <b>degrau</b> contra três <b>alinhadas à esquerda</b>.
+          O trace do catálogo entra no mesmo desenho, com os spans
+          <code>GET /itens</code>, <code>GET /estoque</code> e
+          <code>GET /frete</code>.</li>
+        <li><b>loja → External services</b><br>
+          mostra o tempo gasto chamando o catálogo, somado por chamada.</li>
+      </ol>
+      <div class="nrql" data-copiar="SELECT average(duration.ms) FROM Span WHERE service.name = 'loja' AND name = 'GET /produtos' FACET produtos.paralelo SINCE 30 minutes ago">SELECT average(duration.ms) FROM Span WHERE service.name = 'loja'
+AND name = 'GET /produtos' FACET produtos.paralelo SINCE 30 minutes ago</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 4 -->
+  <section class="card" id="c4">
+    <div class="cab">
+      <div>
+        <div class="slide">cenário 4 · slide 18</div>
+        <h2>O gargalo dentro da função</h2>
+      </div>
+      <div class="rota">GET /relatorio</div>
+    </div>
+    <p>Serialização repetida dentro de <code>montar_resposta</code>, um span
+      <b>sem filho nenhum</b>. O trace diz quanto, e não diz por quê.</p>
+    <div class="row">
+      <button data-rota="/relatorio" data-saida="s4">relatório</button>
+      <button class="alt" data-rota="/relatorio?linhas=30000" data-saida="s4">relatório grande</button>
+      <button class="alt" data-rota="/relatorio" data-vezes="12" data-saida="s4">12 relatórios</button>
+    </div>
+    <div class="resultado" id="s4"></div>
+    <div class="nr">
+      <div class="nr-t">onde olhar no New Relic</div>
+      <ol class="nr-l">
+        <li><b>loja → Transactions</b><br>
+          <code>GET /relatorio</code> aparece entre as mais lentas por tempo
+          total. Abra e veja a divisão do tempo.</li>
+        <li><b>loja → Distributed tracing</b><br>
+          o span <code>montar_resposta</code> é largo e <b>não tem filho</b>.
+          Aqui o trace chega ao limite dele.</li>
+        <li><b>E não procure flame graph.</b> Com Python e OTLP puro o New Relic
+          não recebe perfil: profiling de código depende do agente da
+          linguagem. Esse é o limite que o slide 18 ensina.</li>
+      </ol>
+      <div class="nrql" data-copiar="SELECT percentile(duration.ms, 50, 95) FROM Span WHERE service.name = 'loja' AND name = 'montar_resposta' SINCE 30 minutes ago">SELECT percentile(duration.ms, 50, 95) FROM Span
+WHERE service.name = 'loja' AND name = 'montar_resposta' SINCE 30 minutes ago</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 5 -->
+  <section class="card" id="c5">
+    <div class="cab">
+      <div>
+        <div class="slide">cenário 5 · slides 12, 15 e 16</div>
+        <h2>A falha que vem de fora</h2>
+      </div>
+      <div class="rota">POST /_cenario</div>
+    </div>
+    <p>Liga atraso e erro no pagamento, sem reiniciar nada. É o cenário que
+      produz a cauda do p99, o erro agrupado e a aresta vermelha no mapa.</p>
+    <div class="campos">
+      <label>atraso no pagamento (ms)
+        <input id="pagamento_lento_ms" type="number" value="0" min="0" step="250">
+      </label>
+      <label>erro no pagamento (%)
+        <input id="pagamento_erro_pct" type="number" value="0" min="0" max="100" step="5">
+      </label>
+      <label>itens no carrinho
+        <input id="n1_itens" type="number" value="50" min="1" max="200">
+      </label>
+      <label>cauda lenta (%)
+        <input id="cauda_pct" type="number" value="5" min="0" max="100">
+      </label>
+      <label>buraco sem span (%)
+        <input id="buraco_pct" type="number" value="20" min="0" max="100">
+      </label>
+    </div>
+    <div class="row">
+      <button id="aplicar">aplicar</button>
+      <button class="alt" id="preset">preset da aula · 1500ms e 25% de erro</button>
+      <button class="ok" id="restaurar">restaurar</button>
+      <button class="alt" data-rota="/finalizar" data-metodo="POST" data-vezes="40" data-saida="s5">40 requisições</button>
+    </div>
+    <div class="resultado" id="s5"></div>
+    <div class="nr">
+      <div class="nr-t">onde olhar no New Relic, nesta ordem</div>
+      <ol class="nr-l">
+        <li><b>loja → Summary</b><br>
+          o gráfico <b>Web transactions time</b> sobe e o <b>Errors</b> sai de
+          zero. É o sintoma, e é só o que um painel diria.</li>
+        <li><b>loja → Maps</b> ou <b>Dependencies</b><br>
+          a dependência aparece com a latência dela. Separar culpa começa aqui:
+          a sua latência subiu, a causa está do outro lado.</li>
+        <li><b>loja → External services</b><br>
+          o tempo gasto na chamada externa, que é onde o atraso mora.</li>
+        <li><b>loja → Errors inbox</b><br>
+          os erros agrupados pelo mesmo motivo, com o trace de um deles a um
+          clique. O span <code>pagamento</code> carrega a exceção.</li>
+        <li><b>Distributed tracing</b> por último, para provar.</li>
+      </ol>
+      <div class="nrql" data-copiar="SELECT percentile(duration.ms, 50, 95, 99) FROM Span WHERE service.name = 'loja' AND name = 'POST /finalizar' TIMESERIES SINCE 30 minutes ago">SELECT percentile(duration.ms, 50, 95, 99) FROM Span
+WHERE service.name = 'loja' AND name = 'POST /finalizar'
+TIMESERIES SINCE 30 minutes ago</div>
+    </div>
+  </section>
+
+  <section class="card mapa">
+    <div class="cab">
+      <div>
+        <div class="slide">de brinde · slide 15</div>
+        <h2>O mapa de serviços</h2>
+      </div>
+      <div class="rota">loja → catalogo</div>
+    </div>
+    <p>Qualquer cenário acima alimenta o mapa, porque todos passam pelo
+      catálogo. Em <b>loja → Maps</b> a aresta aparece sozinha, desenhada a
+      partir da relação pai e filho dos spans. Ninguém desenhou nada.</p>
+    <div class="nrql" data-copiar="SELECT count(*) FROM Span FACET service.name SINCE 30 minutes ago">SELECT count(*) FROM Span FACET service.name SINCE 30 minutes ago</div>
+  </section>
+
+  <footer>
+    <div class="nota"><b>Antes da live:</b> deixe o <code>carga.sh</code> rodando
+      por dez minutos, senão o histograma e o mapa aparecem vazios.</div>
+    <div class="nota">Filtros que mudam tudo no New Relic: o seletor de tempo
+      no canto (<b>Since 30 minutes ago</b>) e o <b>Transaction type</b> no
+      topo. Se o painel parecer vazio, quase sempre é o período.</div>
+  </footer>
+
+</div>
+<script src="{{ url_for('static', filename='loja.js') }}"></script>
+</body>
+</html>

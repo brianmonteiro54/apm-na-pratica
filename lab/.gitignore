@@ -1,0 +1,8 @@
+# A credencial nunca vai para o Git
+k8s/secret.yaml
+.env
+
+# Artefatos locais
+__pycache__/
+*.pyc
+kubectl

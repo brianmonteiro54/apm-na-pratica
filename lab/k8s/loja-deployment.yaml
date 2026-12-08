@@ -1,0 +1,92 @@
+# =============================================================================
+# Loja · a aplicação da aula, com a interface e os cinco cenários
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loja
+spec:
+  # UMA réplica, de propósito.
+  #
+  # O estado dos cenários (atraso no pagamento, taxa de erro, tamanho do N+1)
+  # vive EM MEMÓRIA, no processo. Com duas réplicas, POST /_cenario altera só o
+  # pod que atendeu, e metade do tráfego continua com a configuração antiga.
+  # Na demonstração isso aparece como erro inexplicável: foi exatamente o que
+  # aconteceu no teste, 7 respostas 502 em 60 depois de "restaurar".
+  #
+  # Em produção o estado de uma chave de funcionalidade fica fora do processo,
+  # num serviço de feature flag ou num banco. Para a aula, uma réplica é mais
+  # honesto que fingir que o problema não existe.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loja
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: loja
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loja
+          image: LOJA_IMAGEM
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          # So a credencial e o endereco de ingestao vem de fora da imagem.
+          # optional: true de proposito: sem a chave a aplicacao sobe igual,
+          # e so a telemetria nao sai.
+          envFrom:
+            - secretRef:
+                name: telemetria
+                optional: true
+          # OTEL_SERVICE_NAME, protocolo e exportadores estao no
+          # Dockerfile. Aqui fica so o que depende do cluster.
+          env:
+            - name: CATALOGO_URL
+              value: http://catalogo:8080
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.version=1.0.0,deployment.environment=lab,k8s.pod.name=$(POD_NAME)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 192Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          # readOnlyRootFilesystem exige um /tmp gravável: o gunicorn grava ali
+          # o arquivo de pulso de cada worker. Sem isto o processo morre com
+          # "No usable temporary directory found", e o pod entra em laço.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

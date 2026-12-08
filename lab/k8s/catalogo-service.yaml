@@ -1,0 +1,13 @@
+# ClusterIP: ninguém alcança de fora. Quem chama é a loja, por dentro.
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalogo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: catalogo
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http

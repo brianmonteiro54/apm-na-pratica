@@ -1,0 +1,33 @@
+# =============================================================================
+# Composição dos manifestos
+# =============================================================================
+# kustomize é nativo do kubectl: kubectl apply -k k8s/
+#
+# O que ele resolve aqui:
+#   namespace em um lugar só, em vez de repetido em cada arquivo
+#   rótulos comuns aplicados a tudo
+#   ordem de aplicação previsível
+#
+# O Secret NÃO está nos recursos: credencial não se versiona. Ele é criado
+# pelo cluster.sh, ou na mão a partir do secret.exemplo.yaml.
+# =============================================================================
+#
+# Nao existe ConfigMap aqui: a configuracao do OpenTelemetry que nao e
+# segredo mora no ENV do Dockerfile, porque e propriedade da imagem.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: apm-lab
+
+resources:
+  - namespace.yaml
+  - catalogo-deployment.yaml
+  - catalogo-service.yaml
+  - loja-deployment.yaml
+  - loja-service.yaml
+
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/part-of: apm-lab
+      app.kubernetes.io/managed-by: cluster-sh

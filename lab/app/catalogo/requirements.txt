@@ -1,0 +1,11 @@
+# Versões fixas: a aula não pode quebrar porque alguém publicou versão nova na
+# véspera. Para subir, teste antes.
+flask==3.0.3
+requests==2.32.3
+gunicorn==23.0.0
+
+# OpenTelemetry: a distro traz SDK, exportador OTLP e o comando
+# opentelemetry-instrument, que instrumenta Flask e requests sem código.
+opentelemetry-distro[otlp]==0.50b0
+opentelemetry-instrumentation-flask==0.50b0
+opentelemetry-instrumentation-requests==0.50b0

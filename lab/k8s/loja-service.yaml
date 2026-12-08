@@ -1,0 +1,26 @@
+# =============================================================================
+# A porta de entrada
+# =============================================================================
+# Service type LoadBalancer, e não Ingress. Dois motivos:
+#
+#   o ingress-nginx foi aposentado pelo projeto Kubernetes em março de 2026
+#   o AWS Load Balancer Controller exige IAM, que o AWS Academy não permite
+#
+# Sem anotação de tipo: quem provisiona é o cloud controller manager que o EKS
+# já roda, usando a role do cluster. Zero IAM extra, e funciona sempre.
+#
+# NUNCA use "aws-load-balancer-type: external" aqui: esse valor entrega o
+# Service ao AWS Load Balancer Controller, que não existe neste cluster, e o
+# EXTERNAL-IP fica pendente para sempre.
+apiVersion: v1
+kind: Service
+metadata:
+  name: loja
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: loja
+  ports:
+    - port: 80
+      targetPort: http
+      name: http
