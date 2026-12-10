@@ -505,3 +505,296 @@ Deixadas de fora, com motivo:
 - **roles separadas por papel**: o Academy não deixa criar role
 - **HPA e PodDisruptionBudget**: o laboratório tem carga controlada e dois
   pods fixos, e autoescala esconderia o efeito dos cenários
+
+---
+
+## Subindo na mão, num cluster EKS que já existe
+
+Para quando o cluster foi criado na mão, pelo console ou pela CLI, e a
+aplicação tem de subir sem o `cluster.sh`. É o mesmo caminho que o script
+percorre depois que o cluster existe (`lib/aws.sh` e `lib/app.sh`), um comando
+por vez e com o motivo de cada um. Nenhum arquivo do repositório muda, a não
+ser no Auto Mode.
+
+O roteiro supõe um cluster `ACTIVE`, com endpoint público e nós x86_64: num
+node group, como os 2 × `t3.medium` que o script cria, ou em Auto Mode, com o
+desvio do passo 6.
+
+### 1 · Credencial e variáveis
+
+As ferramentas são as da tabela de **Antes de começar**: aws cli v2, kubectl e
+docker. A credencial da AWS precisa estar ativa neste terminal. No Academy, ela
+vem de **Lab → AWS Details** e vai em `~/.aws/credentials`.
+
+```bash
+aws sts get-caller-identity          # tem de responder antes de qualquer coisa
+```
+
+Todos os passos usam estas variáveis, então rode tudo no mesmo terminal,
+dentro de `lab/`:
+
+```bash
+cd lab
+export AWS_REGION=us-east-1          # a região do cluster; a CLI lê esta variável sozinha
+export AWS_PAGER=""                  # sem isto a CLI abre cada saída no less
+export CLUSTER=nome-do-seu-cluster   # o nome que aparece no console do EKS
+export CONTA="$(aws sts get-caller-identity --query Account --output text)"
+export REGISTRO="$CONTA.dkr.ecr.$AWS_REGION.amazonaws.com"
+export TAG=1.0.0
+```
+
+### 2 · O kubeconfig
+
+Confira o cluster e peça o kubeconfig à CLI:
+
+```bash
+aws eks describe-cluster --name "$CLUSTER" --output table \
+  --query 'cluster.{status:status,versao:version,endpointPublico:resourcesVpcConfig.endpointPublicAccess}'
+aws eks update-kubeconfig --name "$CLUSTER" --alias "$CLUSTER"
+kubectl config current-context       # tem de mostrar o nome do cluster
+```
+
+O status tem de ser `ACTIVE` e o `endpointPublico`, `True`: com endpoint só
+privado, o kubectl do notebook não alcança o cluster.
+
+O `update-kubeconfig` grava em `~/.kube/config` o endereço do cluster, o
+certificado dele e um comando, `aws eks get-token`, que o kubectl roda a cada
+chamada para gerar um token com a credencial da AWS daquele momento. Nenhuma
+senha fica no arquivo. Por isso, quando a sessão do Academy renova, basta
+trocar a credencial: o kubeconfig continua valendo. Para ver esse bloco:
+`kubectl config view --minify`.
+
+Agora, acesso e nós:
+
+```bash
+kubectl version                           # avisa se o kubectl estiver longe da versão do cluster
+kubectl get nodes -L kubernetes.io/arch   # nós Ready, com a arquitetura na coluna ARCH
+```
+
+- **`Unauthorized`, ou o kubectl pedindo credencial**: a identidade da CLI não
+  tem acesso ao cluster. O conserto está em **Quando algo não sobe**, no fim
+  desta seção
+- **nenhum nó**: ou falta criar o node group, e os pods vão ficar `Pending`, ou
+  o cluster é Auto Mode, que só cria nó quando aparece pod (passo 6)
+- **aviso de versão**: o kubectl só tem suporte a uma versão menor de distância
+  do cluster. Para baixar o compatível nesta pasta, que o `.gitignore` já
+  ignora, troque `1.36` pela versão que o `describe-cluster` mostrou:
+
+```bash
+curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable-1.36.txt)/bin/linux/amd64/kubectl"
+chmod +x kubectl && export PATH="$PWD:$PATH"
+```
+
+### 3 · Os repositórios no ECR e o login do Docker
+
+Um repositório por serviço, com os nomes que o script usa. Se o script já
+rodou nesta conta, o `create-repository` responde
+`RepositoryAlreadyExistsException`, e é só seguir.
+
+```bash
+aws ecr create-repository --repository-name apm-lab-loja \
+  --image-scanning-configuration scanOnPush=true
+aws ecr create-repository --repository-name apm-lab-catalogo \
+  --image-scanning-configuration scanOnPush=true
+```
+
+O Docker não entende credencial da AWS. A CLI troca essa credencial por uma
+senha do registro, que vale 12 horas, e o `--password-stdin` evita que a senha
+apareça na tela ou no histórico:
+
+```bash
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRO"
+# Login Succeeded
+```
+
+### 4 · Build, tag e push
+
+São três operações, e na live vale mostrar uma de cada vez: o build cria a
+imagem com um nome local, a tag dá a ela o endereço do ECR, e o push envia.
+
+```bash
+docker build --platform linux/amd64 -t "apm-lab-loja:$TAG" app/loja
+docker build --platform linux/amd64 -t "apm-lab-catalogo:$TAG" app/catalogo
+
+docker tag "apm-lab-loja:$TAG"     "$REGISTRO/apm-lab-loja:$TAG"
+docker tag "apm-lab-catalogo:$TAG" "$REGISTRO/apm-lab-catalogo:$TAG"
+
+docker push "$REGISTRO/apm-lab-loja:$TAG"
+docker push "$REGISTRO/apm-lab-catalogo:$TAG"
+```
+
+O `--platform linux/amd64` casa a imagem com nó x86_64. Num Mac com chip Apple,
+sem ele a imagem sai arm64 e o pod morre com `exec format error`. Se a coluna
+`ARCH` do passo 2 mostrou `arm64`, use `linux/arm64`.
+
+Para conferir que as duas chegaram:
+
+```bash
+aws ecr list-images --repository-name apm-lab-loja --filter tagStatus=TAGGED --output table
+aws ecr list-images --repository-name apm-lab-catalogo --filter tagStatus=TAGGED --output table
+```
+
+### 5 · O namespace e a credencial da telemetria
+
+O Secret mora dentro do namespace, então o namespace vem primeiro:
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+```
+
+A credencial é opcional: sem ela a aplicação sobe igual e só a telemetria não
+sai. Para ligar, escolha um caminho:
+
+```bash
+# declarativo: o k8s/secret.yaml preenchido a partir do modelo
+# (não abra esse arquivo com a tela compartilhada)
+kubectl apply -f k8s/secret.yaml
+
+# imperativo: a chave é lida sem eco, para não aparecer na tela
+printf 'chave de ingestão: '; read -rs NEW_RELIC_LICENSE_KEY; echo
+kubectl -n apm-lab create secret generic telemetria \
+  --from-literal=OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.nr-data.net \
+  --from-literal=OTEL_EXPORTER_OTLP_HEADERS="api-key=$NEW_RELIC_LICENSE_KEY"
+```
+
+Conta na Europa usa `https://otlp.eu01.nr-data.net`. Para trocar a chave pelo
+caminho imperativo, apague o Secret antes com
+`kubectl -n apm-lab delete secret telemetria`. Criar o Secret antes dos
+Deployments poupa um restart, porque o `envFrom` só é lido quando o contêiner
+nasce. Se criar ou trocar depois, rode
+`kubectl -n apm-lab rollout restart deploy/loja deploy/catalogo`.
+
+### 6 · Só no Auto Mode: o balanceador público
+
+Pelo console, a configuração rápida cria o cluster em EKS Auto Mode. Para saber
+se é o seu caso:
+
+```bash
+kubectl get nodepools
+```
+
+Se a resposta for `the server doesn't have a resource type "nodepools"`, o
+cluster não é Auto Mode: pule para o passo 7.
+
+Se aparecerem `general-purpose` e `system`, é Auto Mode, e quem cria o
+balanceador é o próprio EKS. Ele cria um NLB **interno** por padrão e só usa
+subnet marcada com tag, então são duas mudanças antes de aplicar:
+
+```bash
+# 1 · marque as subnets públicas do cluster (na VPC default, todas são)
+aws eks describe-cluster --name "$CLUSTER" \
+  --query 'cluster.resourcesVpcConfig.subnetIds' --output text
+aws ec2 create-tags --resources subnet-AAAA subnet-BBBB \
+  --tags Key=kubernetes.io/role/elb,Value=1
+```
+
+```yaml
+# 2 · em k8s/loja-service.yaml, a anotação que pede endereço público
+metadata:
+  name: loja
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+```
+
+### 7 · O manifesto final, com o endereço das imagens
+
+Os Deployments trazem `LOJA_IMAGEM` e `CATALOGO_IMAGEM` no campo `image`,
+porque o endereço do ECR depende da conta. Aplicado sem troca, o pod fica em
+`InvalidImageName`. Então o kustomize monta, o `sed` troca, e você confere
+antes de aplicar:
+
+```bash
+kubectl kustomize k8s \
+  | sed -e "s|LOJA_IMAGEM|$REGISTRO/apm-lab-loja:$TAG|" \
+        -e "s|CATALOGO_IMAGEM|$REGISTRO/apm-lab-catalogo:$TAG|" \
+  > /tmp/apm-lab.yaml
+
+grep -n 'image:' /tmp/apm-lab.yaml                    # dois endereços do ECR, nenhum _IMAGEM
+kubectl apply --dry-run=server -f /tmp/apm-lab.yaml   # o cluster valida sem criar nada
+```
+
+### 8 · Aplicar e esperar os pods
+
+```bash
+kubectl apply -f /tmp/apm-lab.yaml
+kubectl -n apm-lab rollout status deploy/catalogo --timeout=240s
+kubectl -n apm-lab rollout status deploy/loja --timeout=240s
+kubectl -n apm-lab get pods -o wide
+```
+
+Os dois pods têm de chegar a `Running` com `READY 1/1`. No Auto Mode, a
+primeira vez demora mais, porque o nó nasce junto.
+
+### 9 · O endereço público
+
+```bash
+kubectl -n apm-lab get svc loja -w   # espere o EXTERNAL-IP sair de <pending>, depois Ctrl+C
+HOST="$(kubectl -n apm-lab get svc loja -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+curl -s "http://$HOST/health"        # {"ok":true,"versao":"1.0.0"}
+echo "http://$HOST"                  # abra no navegador
+```
+
+A AWS leva de 2 a 4 minutos para publicar o nome e aceitar tráfego.
+`Could not resolve host` logo depois de o nome aparecer é o DNS do balanceador
+propagando: espere e repita.
+
+### Quando algo não sobe
+
+| sintoma | causa provável | o que fazer |
+|---|---|---|
+| `kubectl` responde `Unauthorized` ou pede credencial | a sessão expirou, ou a identidade da CLI não é a que criou o cluster | renove a credencial; se persistir, crie a access entry abaixo |
+| pod em `InvalidImageName` | o manifesto subiu sem a troca do passo 7 | refaça os passos 7 e 8 |
+| pod em `ImagePullBackOff` | imagem ausente no ECR, ou nó sem permissão de leitura nele | `kubectl -n apm-lab describe pod` diz qual; a role do nó precisa de `AmazonEC2ContainerRegistryReadOnly` |
+| `CrashLoopBackOff` com `exec format error` | imagem de outra arquitetura | confirme com `kubectl -n apm-lab logs deploy/loja --previous` e refaça o passo 4 com o `--platform` do nó |
+| pod em `Pending` | não há nó, ou o nó é pequeno demais, como `t3.micro` | `kubectl -n apm-lab describe pod` mostra o motivo no fim |
+| `EXTERNAL-IP` em `<pending>` por mais de 5 minutos | no Auto Mode, subnet sem a tag do passo 6 | os eventos no fim de `kubectl -n apm-lab describe svc loja` dizem o motivo |
+| endereço existe, mas não responde de fora | no Auto Mode, o NLB nasceu interno | `kubectl -n apm-lab delete svc loja`, ponha a anotação do passo 6 e refaça os passos 7 e 8 |
+| `docker push` com `denied` ou `no basic auth credentials` | o login do ECR venceu, ou foi feito em outra região | refaça o login do passo 3 |
+
+A access entry dá acesso ao cluster a uma identidade que não o criou. O console
+cria o cluster com a autenticação pela API do EKS ligada, que é o que estes
+comandos exigem:
+
+```bash
+# o ARN da role (arn:aws:iam::CONTA:role/NOME), e não o assumed-role do get-caller-identity
+PRINCIPAL="arn:aws:iam::$CONTA:role/NOME_DA_ROLE"
+aws eks create-access-entry --cluster-name "$CLUSTER" --principal-arn "$PRINCIPAL"
+aws eks associate-access-policy --cluster-name "$CLUSTER" --principal-arn "$PRINCIPAL" \
+  --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+  --access-scope type=cluster
+```
+
+### Quando o código muda
+
+Com a mesma tag, refaça o passo 4 e reinicie. O `imagePullPolicy: Always` dos
+Deployments faz o pod novo baixar a imagem outra vez:
+
+```bash
+kubectl -n apm-lab rollout restart deploy/loja deploy/catalogo
+```
+
+Com tag nova (`export TAG=1.0.1`), refaça os passos 4, 7 e 8. O rollout
+acontece sozinho, porque a imagem mudou no manifesto, e `kubectl rollout undo`
+volta para a imagem anterior. Com a mesma tag, o undo baixaria a imagem nova
+de novo.
+
+### Para desfazer
+
+Na mesma ordem do `./cluster.sh down`, pelo mesmo motivo: o Service sai
+primeiro, senão o balanceador fica órfão, cobrando.
+
+```bash
+kubectl -n apm-lab delete svc loja   # o balanceador vai junto
+kubectl delete namespace apm-lab
+# opcional: os repositórios, com as imagens dentro
+aws ecr delete-repository --force --repository-name apm-lab-loja
+aws ecr delete-repository --force --repository-name apm-lab-catalogo
+```
+
+O cluster nasceu na mão e sai na mão: node group primeiro, cluster depois. No
+fim, confira se sobrou balanceador:
+
+```bash
+aws elb describe-load-balancers --query 'LoadBalancerDescriptions[].DNSName'   # Classic: cluster com node group
+aws elbv2 describe-load-balancers --query 'LoadBalancers[].DNSName'           # NLB: cluster em Auto Mode
+```
